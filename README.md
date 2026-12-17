@@ -7,6 +7,9 @@ always has a live backend.
 The setup scripts currently install **OmniRoute 3.8.55** and require Node.js
 **22.22.2** (or a supported Node 24+ release).
 
+On Windows, optional [Claude Desktop setup](#claude-desktop-windows) also installs
+the official desktop app and prepares a local gateway profile.
+
 The repo is split by operating system:
 
 | Directory | Platform | Entry point |
@@ -74,6 +77,8 @@ Encodes several hard-won Windows workarounds:
 | `windows\scripts\ensure-x64-node.ps1`        | On ARM64, provision a pinned portable x64 Node (checksum-verified). No-op on x64. |
 | `windows\scripts\start-omniroute.ps1`        | Idempotently start the server if it is not already up. |
 | `windows\scripts\install-autostart.ps1`      | Register/remove a per-user logon task that keeps the server running. |
+| `windows\scripts\setup-claude-desktop.ps1`   | Verify OmniRoute, install Desktop if needed, and prepare an importable gateway profile. |
+| `windows\scripts\install-claude-desktop.ps1` | Install the signature-verified official MSIX, requesting Windows elevation when needed. |
 | `windows\scripts\claude-mcp-shim.cmd`        | (Agency users) Stand-in `claude` binary that repairs Agency's MCP config. |
 | `windows\scripts\fix-mcp-config.ps1`         | Helper for the shim: strips the invalid string `tools` field Agency adds to http MCP servers. |
 
@@ -97,6 +102,9 @@ claude                                                # launch (routed)
 ```powershell
 # Bootstrap with a specific model and no interactive launch.
 pwsh -File .\windows\bootstrap.ps1 -Model github/claude-opus-5.5 -NoLaunch
+
+# Also install Desktop and prepare its gateway profile; opens Desktop instead of the CLI.
+pwsh -File .\windows\bootstrap.ps1 -Desktop
 
 # Bootstrap setup only, skip the logon task.
 pwsh -File .\windows\bootstrap.ps1 -NoAutostart
@@ -122,6 +130,66 @@ pwsh -File .\windows\scripts\setup-omniroute.ps1 -RefreshFeedAuth
 pwsh -File .\windows\scripts\setup-omniroute.ps1 -Port 20200
 pwsh -File .\windows\scripts\install-autostart.ps1 -Port 20200
 ```
+
+### Claude Desktop (Windows)
+
+Claude Desktop can route both its Claude and Code tabs through OmniRoute using
+its supported **third-party inference / Gateway** mode. CLI routing in
+`~/.claude/settings.json` does not configure the Desktop app.
+
+For a new machine, run bootstrap with `-Desktop` as shown above. If OmniRoute is
+already installed:
+
+```powershell
+pwsh -File .\windows\scripts\setup-claude-desktop.ps1
+
+# Prepare without opening the app, or use another model/port/export location.
+pwsh -File .\windows\scripts\setup-claude-desktop.ps1 -NoLaunch
+pwsh -File .\windows\scripts\setup-claude-desktop.ps1 `
+  -Model github/claude-opus-5.5 -Port 20200 `
+  -ConfigPath "$HOME\.omniroute\desktop-gateway.json"
+```
+
+The script starts the existing router if needed, syncs live Copilot models, and
+verifies inference. It reuses an installed official MSIX package or downloads the
+latest official x64/ARM64 MSIX and verifies its Authenticode signature and
+Anthropic publisher before installing. Approve Windows' administrator prompt
+using the same Windows account; the MSIX includes a packaged service. It does
+not silently fall back to the legacy EXE installer or change Windows policies.
+
+The generated profile defaults to
+`$HOME\.omniroute\claude-desktop-gateway.json`. It uses
+`http://localhost:20128` (without `/v1`), static Bearer authentication, your
+selected model first, and Sonnet/Haiku family routes only when those models are
+present in the live catalog. Set `OMNIROUTE_API_KEY` before running if your
+gateway requires a real key. The exported JSON contains that key in plaintext:
+keep it outside the repository and private. An existing export is backed up
+once to `.bak`.
+
+**Complete the local import in Desktop** (the script prepares the profile; it
+does not apply it):
+
+1. On the sign-in screen, do not sign in to Anthropic. Open the app menu, then
+   **Help > Troubleshooting > Enable Developer Mode**. Save ongoing work first:
+   enabling Developer Mode may restart Desktop.
+2. Open **Developer > Configure Third-Party Inference**.
+3. In the configuration picker, choose **Import configuration** and select the
+   generated JSON. The app handles its own per-user credential storage.
+4. Click **Test connection**, then **Apply Changes > Relaunch now**.
+5. Confirm the selected model and send `Reply with exactly OMNIROUTE_DESKTOP_OK.`
+
+Existing saved Desktop configurations and managed policies are not overwritten.
+If an organization already manages Desktop, use its administrator-approved
+configuration rather than replacing that policy. Do not copy
+`Claude-3p\configLibrary` files between users or machines: saved credentials can
+be encrypted for the original Windows account.
+
+Claude Desktop 19.28495.1 was validated on Windows with a real Opus 5.5 chat
+through OmniRoute. Workspace/VM features have additional
+[device requirements](https://claude.com/docs/third-party/claude-desktop/installation#system-requirements);
+this script does not enable Windows virtualization features.
+See the [official gateway guide](https://claude.com/docs/third-party/claude-desktop/gateway)
+and [local configuration/import guide](https://claude.com/docs/third-party/claude-desktop/in-app-configuration).
 
 ### Autostart management
 

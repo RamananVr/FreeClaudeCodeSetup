@@ -4,7 +4,8 @@ param(
   [string]$StageDir = (Join-Path $env:USERPROFILE "omniroute-stage"),
   [switch]$ListOnly,
   [switch]$Connect,
-  [string]$VerifyModel
+  [string]$VerifyModel,
+  [switch]$PassThru
 )
 $ErrorActionPreference = "Stop"
 function Info($m) { Write-Host "[*] $m" }
@@ -96,6 +97,7 @@ try {
     }
     Info "Inference verified for $VerifyModel."
   }
+  if ($PassThru) { $catalog }
 } catch {
   Warn $_.Exception.Message
   exit 1
