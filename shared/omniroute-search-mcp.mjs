@@ -2,14 +2,14 @@ import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 
 if (!process.argv[2]) throw new Error("Provide the OmniRoute gateway profile path.");
-const profile = JSON.parse(await readFile(process.argv[2], "utf8"));
-const gateway = new URL(profile.inferenceGatewayBaseUrl);
+const profile = JSON.parse((await readFile(process.argv[2], "utf8")).replace(/^\uFEFF/, ""));
+const gateway = new URL(profile.inferenceGatewayBaseUrl || profile.env?.ANTHROPIC_BASE_URL);
 if (!["http:", "https:"].includes(gateway.protocol) ||
     !["localhost", "127.0.0.1", "[::1]"].includes(gateway.hostname)) {
   throw new Error("The search connector requires a loopback HTTP(S) OmniRoute gateway.");
 }
 const endpoint = new URL("/v1/search", gateway);
-const key = profile.inferenceGatewayApiKey || "omniroute-no-auth";
+const key = profile.inferenceGatewayApiKey || profile.env?.ANTHROPIC_AUTH_TOKEN || "omniroute-no-auth";
 const tools = [{
   name: "web_search",
   description: "Search the public web for current information. Returns source titles, URLs, and snippets to cite.",

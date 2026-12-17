@@ -11,7 +11,7 @@
 # Usage:
 #   bootstrap.sh [--model <str>] [--port <n>] [--omniroute-version <str>]
 #                [--x64-node-version <str>]
-#                [--no-autostart] [--no-launch] [--accept-routing-change]
+#                [--no-autostart] [--no-launch] [--accept-routing-change] [--no-web-search]
 #
 #   --model                 Main model Claude Code should use (default github/claude-opus-5.5).
 #   --port                  OmniRoute server port, applied to setup and autostart (default 20128).
@@ -20,6 +20,7 @@
 #                           (default 22.22.2). Ignored on x64.
 #   --no-autostart          Run setup only; skip registering the launchd agent.
 #   --no-launch             Do not open an interactive Claude Code session after setup.
+#   --no-web-search         Omit the local MCP search connector and backend check.
 #   --accept-routing-change Skip the confirmation pause before routing the default `claude`.
 
 set -euo pipefail
@@ -34,6 +35,7 @@ OMNIROUTE_VERSION="3.8.55"
 X64_NODE_VERSION="22.22.2"
 NO_AUTOSTART=0
 NO_LAUNCH=0
+NO_WEB_SEARCH=0
 ACCEPT_ROUTING_CHANGE=0
 
 # --- Parse args ------------------------------------------------------------------
@@ -45,6 +47,7 @@ while [ $# -gt 0 ]; do
     --x64-node-version)      [ $# -ge 2 ] || die "--x64-node-version requires a value."; X64_NODE_VERSION="$2"; shift 2 ;;
     --no-autostart)          NO_AUTOSTART=1; shift ;;
     --no-launch)             NO_LAUNCH=1; shift ;;
+    --no-web-search)         NO_WEB_SEARCH=1; shift ;;
     --accept-routing-change) ACCEPT_ROUTING_CHANGE=1; shift ;;
     *) die "Unknown argument: $1" ;;
   esac
@@ -75,6 +78,9 @@ if [ "$NO_LAUNCH" -eq 1 ] || [ "$defer_launch" -eq 1 ]; then
 fi
 if [ "$ACCEPT_ROUTING_CHANGE" -eq 1 ]; then
   setup_args+=(--accept-routing-change)
+fi
+if [ "$NO_WEB_SEARCH" -eq 1 ]; then
+  setup_args+=(--no-web-search)
 fi
 
 info "[1/2] Running setup-omniroute.sh..."

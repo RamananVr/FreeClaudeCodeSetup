@@ -34,7 +34,7 @@
   Opens Desktop instead of an interactive CLI session unless -NoLaunch is set.
 
 .PARAMETER NoWebSearch
-  With -Desktop, omit the local MCP web-search connector and backend check.
+  Omit the local MCP web-search connectors and backend checks for Code and Desktop.
 
 .PARAMETER AcceptRoutingChange
   Skip the interactive confirmation pause before routing the default `claude`.
@@ -86,6 +86,7 @@ $setupArgs = @{
 if ($NoLaunch)            { $setupArgs.NoLaunch = $true }
 if ($AcceptRoutingChange) { $setupArgs.AcceptRoutingChange = $true }
 if ($RefreshFeedAuth)     { $setupArgs.RefreshFeedAuth = $true }
+if ($NoWebSearch)         { $setupArgs.NoWebSearch = $true }
 # Always suppress the interactive launch until autostart is registered; re-launch after.
 $deferLaunch = -not $NoLaunch -and (-not $NoAutostart -or $Desktop)
 if ($deferLaunch) { $setupArgs.NoLaunch = $true }

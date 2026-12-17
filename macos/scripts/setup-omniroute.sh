@@ -6,7 +6,7 @@
 #
 # This is the ORCHESTRATOR: it ties together the sibling scripts in this dir
 # (ensure-x64-node.sh, start-omniroute.sh, refresh-models.sh,
-# configure-claude-routing.sh). It is the bash port of the Windows
+# configure-claude-routing.sh, configure-claude-search.sh). It is the bash port of the Windows
 # setup-omniroute.ps1, adapted for macOS.
 #
 # Flow:
@@ -18,6 +18,7 @@
 #   3. Start the OmniRoute server (start-omniroute.sh).
 #   4. Connect Copilot, sync live models, and verify inference (refresh-models.sh).
 #   6. Route the default `claude` (configure-claude-routing.sh), with disclaimer.
+#      Configure user-scoped MCP search unless --no-web-search is set.
 #   7. Summary + launch `claude` unless --no-launch.
 #
 # It is idempotent - safe to re-run.
@@ -27,6 +28,7 @@
 #                      [--omniroute-version <str>]
 #                      [--x64-node-version <str>] [--no-launch]
 #                      [--accept-routing-change]
+#                      [--no-web-search]
 
 set -euo pipefail
 
@@ -41,6 +43,7 @@ OMNIROUTE_VERSION="3.8.55"
 X64_NODE_VERSION="22.22.2"
 NO_LAUNCH=0
 ACCEPT_ROUTING_CHANGE=0
+NO_WEB_SEARCH=0
 
 # --- Parse args ------------------------------------------------------------------
 while [ $# -gt 0 ]; do
@@ -51,6 +54,7 @@ while [ $# -gt 0 ]; do
     --omniroute-version)    [ $# -ge 2 ] || die "--omniroute-version requires a value.";  OMNIROUTE_VERSION="$2"; shift 2 ;;
     --x64-node-version)     [ $# -ge 2 ] || die "--x64-node-version requires a value.";   X64_NODE_VERSION="$2"; shift 2 ;;
     --no-launch)            NO_LAUNCH=1; shift ;;
+    --no-web-search)        NO_WEB_SEARCH=1; shift ;;
     --accept-routing-change) ACCEPT_ROUTING_CHANGE=1; shift ;;
     *) die "Unknown argument: $1" ;;
   esac
@@ -63,9 +67,13 @@ ENSURE_X64_NODE="$SCRIPT_DIR/ensure-x64-node.sh"
 START_OMNIROUTE="$SCRIPT_DIR/start-omniroute.sh"
 REFRESH_MODELS="$SCRIPT_DIR/refresh-models.sh"
 CONFIGURE_ROUTING="$SCRIPT_DIR/configure-claude-routing.sh"
+CONFIGURE_SEARCH="$SCRIPT_DIR/configure-claude-search.sh"
 for s in "$ENSURE_X64_NODE" "$START_OMNIROUTE" "$REFRESH_MODELS" "$CONFIGURE_ROUTING"; do
   [ -f "$s" ] || die "Required sibling script not found: $s"
 done
+if [ "$NO_WEB_SEARCH" -eq 0 ] && [ ! -f "$CONFIGURE_SEARCH" ]; then
+  die "Required sibling script not found: $CONFIGURE_SEARCH"
+fi
 
 printf '\n=== OmniRoute + Claude Code setup ===\n\n'
 
@@ -194,6 +202,10 @@ if ! bash "$CONFIGURE_ROUTING" --port "$PORT" --model "$MODEL"; then
   die "Failed to configure default claude routing. See messages above."
 fi
 ok "Default \`claude\` now routes through OmniRoute (model: $MODEL)."
+
+if [ "$NO_WEB_SEARCH" -eq 0 ]; then
+  bash "$CONFIGURE_SEARCH"
+fi
 
 # --- 7. Summary + launch ---------------------------------------------------------
 printf '\n=== Setup complete ===\n'

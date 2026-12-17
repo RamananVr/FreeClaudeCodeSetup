@@ -52,7 +52,7 @@ $parent = Split-Path -Parent $ConfigPath
 $key = if ($env:OMNIROUTE_API_KEY) { $env:OMNIROUTE_API_KEY } else { "omniroute-no-auth" }
 if (-not $NoWebSearch) {
   $node = (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source
-  $searchSource = Join-Path $PSScriptRoot "desktop-search-mcp.mjs"
+  $searchSource = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\..\shared\omniroute-search-mcp.mjs"))
   $searchScript = Join-Path $parent "desktop-search-mcp.mjs"
   if (-not (Test-Path -LiteralPath $searchSource)) { throw "Search connector not found: $searchSource" }
   if ($ConfigPath -eq $searchScript) { throw "ConfigPath must not overwrite desktop-search-mcp.mjs." }

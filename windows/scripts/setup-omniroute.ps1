@@ -38,6 +38,9 @@
 .PARAMETER NoLaunch
   Set up everything but do not launch the interactive Claude Code session at the end.
 
+.PARAMETER NoWebSearch
+  Skip the local MCP web-search connector and its live backend check.
+
 .PARAMETER AcceptRoutingChange
   Skip the interactive confirmation pause before writing routing config into settings.json.
 
@@ -59,6 +62,7 @@ param(
   [string]$OmniRouteVersion = "3.8.55",
   [string]$X64NodeVersion = "22.22.2",
   [switch]$NoLaunch,
+  [switch]$NoWebSearch,
   [switch]$AcceptRoutingChange,
   [switch]$RefreshFeedAuth
 )
@@ -236,6 +240,10 @@ if (-not $AcceptRoutingChange -and -not $NoLaunch -and $interactive) {
 $configureRouting = Join-Path $PSScriptRoot "configure-claude-routing.ps1"
 & $configureRouting -Port $Port -Model $Model
 Ok "Default ``claude`` now routes through OmniRoute (model: $Model)"
+
+if (-not $NoWebSearch) {
+  & (Join-Path $PSScriptRoot "configure-claude-search.ps1")
+}
 
 # --- 7. Summary + launch ----------------------------------------------------
 Write-Host "`n=== Setup complete ===" -ForegroundColor Green

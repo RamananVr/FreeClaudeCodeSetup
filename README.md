@@ -19,7 +19,8 @@ The repo is split by operating system:
 
 Both do the same thing: install OmniRoute, route the default `claude` through it via
 Claude Code's `settings.json`, start the local server, connect GitHub Copilot, sync
-the live model catalog, and register an autostart agent (Scheduled Task on Windows,
+the live model catalog, configure [MCP web search](#claude-code-web-search-windows-and-macos),
+and register an autostart agent (Scheduled Task on Windows,
 launchd on macOS). Before changing Claude's routing, setup confirms the selected
 model is in the live catalog and sends one small inference request (`Reply with
 exactly OK.`, up to 16 output tokens). This uses your Copilot account.
@@ -79,7 +80,8 @@ Encodes several hard-won Windows workarounds:
 | `windows\scripts\install-autostart.ps1`      | Register/remove a per-user logon task that keeps the server running. |
 | `windows\scripts\setup-claude-desktop.ps1`   | Verify OmniRoute, install Desktop if needed, and prepare an importable gateway profile. |
 | `windows\scripts\install-claude-desktop.ps1` | Install the signature-verified official MSIX, requesting Windows elevation when needed. |
-| `windows\scripts\desktop-search-mcp.mjs`     | Dependency-free local MCP connector for Desktop web search through OmniRoute. |
+| `windows\scripts\configure-claude-search.ps1` | Verify and configure user-scoped MCP web search for Claude Code. |
+| `shared\omniroute-search-mcp.mjs`            | Dependency-free search connector shared by Claude Code and Desktop. |
 | `windows\scripts\claude-mcp-shim.cmd`        | (Agency users) Stand-in `claude` binary that repairs Agency's MCP config. |
 | `windows\scripts\fix-mcp-config.ps1`         | Helper for the shim: strips the invalid string `tools` field Agency adds to http MCP servers. |
 
@@ -110,6 +112,9 @@ pwsh -File .\windows\bootstrap.ps1 -Desktop
 # Bootstrap setup only, skip the logon task.
 pwsh -File .\windows\bootstrap.ps1 -NoAutostart
 
+# Configure inference without the optional web-search workaround.
+pwsh -File .\windows\bootstrap.ps1 -NoWebSearch
+
 # Skip the confirmation pause before routing your default claude (unattended installs).
 pwsh -File .\windows\bootstrap.ps1 -AcceptRoutingChange
 
@@ -131,6 +136,38 @@ pwsh -File .\windows\scripts\setup-omniroute.ps1 -RefreshFeedAuth
 pwsh -File .\windows\scripts\setup-omniroute.ps1 -Port 20200
 pwsh -File .\windows\scripts\install-autostart.ps1 -Port 20200
 ```
+
+### Claude Code web search (Windows and macOS)
+
+Claude Code setup now includes **OmniRouteWebSearch**, using the same verified
+keyless Keenable backend as Desktop. It registers a user-scoped local stdio MCP
+server through `claude mcp`, allows its search tool, and denies only the native
+`WebSearch` tool that Copilot inference rejects. Existing MCP servers, routing,
+other permissions, and unrelated settings are preserved. Existing settings and
+user configuration are backed up once to `.bak` before changes.
+
+On an already configured machine, add or repair search without reinstalling
+OmniRoute:
+
+```powershell
+pwsh -File .\windows\scripts\configure-claude-search.ps1
+```
+
+```bash
+bash ./macos/scripts/configure-claude-search.sh
+```
+
+Start a new `claude` session, check `/mcp`, then ask for current news with source
+links. The connector starts with Claude Code, reads the gateway URL/token from
+your existing `settings.json`, and sends searches through OmniRoute to Keenable.
+No new API key, npm dependency, background service, or listening port is needed.
+Custom gateway ports and `CLAUDE_CONFIG_DIR` are respected.
+
+The shared runtime is copied to `~/.omniroute/omniroute-search-mcp.mjs`; keep it
+in place. Search verification failures stop configuration instead of installing
+a broken connector. Use `-NoWebSearch` on Windows bootstrap/setup or
+`--no-web-search` on macOS bootstrap/setup to omit the workaround. That flag
+does not remove an already configured connector.
 
 ### Claude Desktop (Windows)
 
@@ -189,7 +226,7 @@ does not apply it):
 Copilot inference rejects Anthropic's native server-side web-search tool with
 `The use of the web search tool is not supported.` Desktop setup therefore
 verifies OmniRoute's keyless **Keenable** search backend, copies
-`desktop-search-mcp.mjs` beside the exported JSON, and adds the
+the shared runtime as `desktop-search-mcp.mjs` beside the exported JSON, and adds the
 **OmniRouteWebSearch** local MCP connector to the profile. It disables only the
 unsupported native `WebSearch` tool; use the connector for searches instead.
 
@@ -209,7 +246,8 @@ Desktop's built-in **Web search > Custom URL** requires HTTPS, so do not point
 it at a plain-HTTP localhost adapter.
 
 Use `-NoWebSearch` on Desktop setup, or `-Desktop -NoWebSearch` on bootstrap, to
-omit the workaround and backend check. Web Fetch is separate: this fix does not
+omit the workaround and backend check (bootstrap skips search for both apps).
+Web Fetch is separate: this fix does not
 change its existing egress allowlist. See the
 [official web-tools guide](https://claude.com/docs/third-party/claude-desktop/web-tools).
 
@@ -268,6 +306,7 @@ platform differences:
 | `macos/scripts/setup-omniroute.sh`        | Install OmniRoute, route the default `claude`, start the server, connect Copilot, show the model catalog. |
 | `macos/scripts/refresh-models.sh`         | Sync live Copilot models; optionally connect and verify a model. `--list-only` reads the cached catalog. |
 | `macos/scripts/configure-claude-routing.sh` | Merge the OmniRoute routing `env` block into `settings.json` (idempotent; backs up to `.bak`). |
+| `macos/scripts/configure-claude-search.sh` | Verify and configure user-scoped MCP web search for Claude Code. |
 | `macos/scripts/ensure-x64-node.sh`        | On Apple Silicon, provision a pinned portable x64 Node under Rosetta (checksum-verified). No-op on Intel. |
 | `macos/scripts/start-omniroute.sh`        | Idempotently start the server if it is not already up. |
 | `macos/scripts/install-autostart.sh`      | Install/remove a launchd LaunchAgent that keeps the server running. |
@@ -296,6 +335,9 @@ bash ./macos/bootstrap.sh --model github/claude-opus-5.5 --no-launch
 
 # Bootstrap setup only, skip the launchd agent.
 bash ./macos/bootstrap.sh --no-autostart
+
+# Configure inference without the optional web-search workaround.
+bash ./macos/bootstrap.sh --no-web-search
 
 # Skip the confirmation pause before routing your default claude (unattended installs).
 bash ./macos/bootstrap.sh --accept-routing-change
