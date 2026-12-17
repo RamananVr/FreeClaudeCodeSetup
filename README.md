@@ -4,7 +4,7 @@ Scripts to install [OmniRoute](https://omniroute.dev) and route the default **`c
 command through OmniRoute → **GitHub Copilot**, keeping the router running so `claude`
 always has a live backend.
 
-The setup scripts currently install **OmniRoute 3.8.50** and require Node.js
+The setup scripts currently install **OmniRoute 3.8.55** and require Node.js
 **22.22.2** (or a supported Node 24+ release).
 
 The repo is split by operating system:
@@ -15,14 +15,21 @@ The repo is split by operating system:
 | [`macos/`](#macos)     | macOS (Intel / Apple Silicon) | `macos/bootstrap.sh` |
 
 Both do the same thing: install OmniRoute, route the default `claude` through it via
-Claude Code's `settings.json`, start the local server, connect GitHub Copilot, show
-the model catalog, and register an autostart agent (Scheduled Task on Windows,
-launchd on macOS).
+Claude Code's `settings.json`, start the local server, connect GitHub Copilot, sync
+the live model catalog, and register an autostart agent (Scheduled Task on Windows,
+launchd on macOS). Before changing Claude's routing, setup confirms the selected
+model is in the live catalog and sends one small inference request (`Reply with
+exactly OK.`, up to 16 output tokens). This uses your Copilot account.
+
+If sign-in is incomplete, live model sync fails, or inference is rejected, setup
+stops without changing Claude's routing. Complete sign-in or choose an available
+model, then re-run setup. `-NoLaunch` / `--no-launch` skips only the interactive
+Claude session, not these checks.
 
 ## What this changes
 
 - Your default `claude` now routes to GitHub Copilot via OmniRoute (default model
-  `github/claude-opus-4.8`).
+  `github/claude-opus-5.5`).
 - Your prior `settings.json` is backed up to `settings.json.bak` — revert anytime by
   restoring it.
 - Other connected providers show up via gateway model discovery, so you can switch
@@ -44,6 +51,9 @@ Encodes several hard-won Windows workarounds:
   Setup detects ARM64 and automatically downloads a pinned, portable x64 Node (to
   `~/.omniroute/node-x64`, checksum-verified), runs the OmniRoute install under it, and
   bakes its absolute path into the generated `omniroute` shims.
+- Logon startup resolves `omniroute.cmd` on `PATH` before checking the npm prefix,
+  so a later prefix change does not break an existing install. PowerShell-only
+  launchers are invoked through PowerShell rather than a file association.
 
 ### Requirements
 
@@ -59,7 +69,7 @@ Encodes several hard-won Windows workarounds:
 | --- | --- |
 | `windows\bootstrap.ps1`                      | One command: run setup then register autostart. Start here. |
 | `windows\scripts\setup-omniroute.ps1`        | Install OmniRoute, route the default `claude`, start the server, connect Copilot, show the model catalog. |
-| `windows\scripts\refresh-models.ps1`         | List connected Copilot models through OmniRoute's authenticated management API. |
+| `windows\scripts\refresh-models.ps1`         | Sync live Copilot models; optionally connect and verify a model. `-ListOnly` reads the cached catalog. |
 | `windows\scripts\configure-claude-routing.ps1` | Merge the OmniRoute routing `env` block into `settings.json` (idempotent; backs up to `.bak`). |
 | `windows\scripts\ensure-x64-node.ps1`        | On ARM64, provision a pinned portable x64 Node (checksum-verified). No-op on x64. |
 | `windows\scripts\start-omniroute.ps1`        | Idempotently start the server if it is not already up. |
@@ -86,7 +96,7 @@ claude                                                # launch (routed)
 
 ```powershell
 # Bootstrap with a specific model and no interactive launch.
-pwsh -File .\windows\bootstrap.ps1 -Model github/claude-opus-4.8 -NoLaunch
+pwsh -File .\windows\bootstrap.ps1 -Model github/claude-opus-5.5 -NoLaunch
 
 # Bootstrap setup only, skip the logon task.
 pwsh -File .\windows\bootstrap.ps1 -NoAutostart
@@ -98,7 +108,7 @@ pwsh -File .\windows\bootstrap.ps1 -AcceptRoutingChange
 pwsh -File .\windows\bootstrap.ps1 -X64NodeVersion 22.22.2
 
 # Install another OmniRoute release explicitly.
-pwsh -File .\windows\bootstrap.ps1 -OmniRouteVersion 3.8.50
+pwsh -File .\windows\bootstrap.ps1 -OmniRouteVersion 3.8.55
 
 # If API authentication is enabled, provide a dedicated inference key without
 # putting it on the command line.
@@ -153,7 +163,7 @@ platform differences:
 | --- | --- |
 | `macos/bootstrap.sh`                      | One command: run setup then register autostart. Start here. |
 | `macos/scripts/setup-omniroute.sh`        | Install OmniRoute, route the default `claude`, start the server, connect Copilot, show the model catalog. |
-| `macos/scripts/refresh-models.sh`         | List connected Copilot models through OmniRoute's authenticated management API. |
+| `macos/scripts/refresh-models.sh`         | Sync live Copilot models; optionally connect and verify a model. `--list-only` reads the cached catalog. |
 | `macos/scripts/configure-claude-routing.sh` | Merge the OmniRoute routing `env` block into `settings.json` (idempotent; backs up to `.bak`). |
 | `macos/scripts/ensure-x64-node.sh`        | On Apple Silicon, provision a pinned portable x64 Node under Rosetta (checksum-verified). No-op on Intel. |
 | `macos/scripts/start-omniroute.sh`        | Idempotently start the server if it is not already up. |
@@ -179,7 +189,7 @@ claude                                         # launch (routed)
 
 ```bash
 # Bootstrap with a specific model and no interactive launch.
-bash ./macos/bootstrap.sh --model github/claude-opus-4.8 --no-launch
+bash ./macos/bootstrap.sh --model github/claude-opus-5.5 --no-launch
 
 # Bootstrap setup only, skip the launchd agent.
 bash ./macos/bootstrap.sh --no-autostart
@@ -191,7 +201,7 @@ bash ./macos/bootstrap.sh --accept-routing-change
 bash ./macos/bootstrap.sh --x64-node-version 22.22.2
 
 # Install another OmniRoute release explicitly.
-bash ./macos/bootstrap.sh --omniroute-version 3.8.50
+bash ./macos/bootstrap.sh --omniroute-version 3.8.55
 
 # If API authentication is enabled, provide a dedicated inference key without
 # putting it on the command line.
@@ -231,13 +241,13 @@ Copilot model two ways:
 
 ```bash
 # At launch:
-claude --model github/gpt-5.5 -p "hello"
+claude --model github/gpt-6.1-sol -p "hello"
 
 # Mid-session: type the full id as an argument to /model (no restart):
-#   /model github/gpt-5.5
+#   /model github/gpt-6.1-sol
 ```
 
-To see the full discovered list without touching aliases:
+To see the last synced list without changing the catalog or aliases:
 
 ```powershell
 # Windows
@@ -255,8 +265,8 @@ session; the OmniRoute routing default in `settings.json` applies on the next la
 
 ### Refreshing the model list
 
-OmniRoute 3.8.50+ manages model aliases automatically. To display the current
-authenticated catalog after GitHub Copilot adds or removes models:
+To fetch the live catalog from each active Copilot connection and synchronize
+model availability and aliases through OmniRoute's authenticated management API:
 
 ```powershell
 # Windows
@@ -268,7 +278,19 @@ pwsh -File .\windows\scripts\refresh-models.ps1
 bash ./macos/scripts/refresh-models.sh
 ```
 
-These commands are read-only and do not access or modify OmniRoute's SQLite database.
+These commands use OmniRoute's supported model-sync API; they do not edit SQLite
+directly. `-ListOnly` / `--list-only` skips synchronization and reads the cached
+provider catalog. A bundled fallback catalog is not treated as live availability.
+
+To re-check inference for a particular model without changing Claude's settings:
+
+```powershell
+pwsh -File .\windows\scripts\refresh-models.ps1 -VerifyModel github/claude-opus-5.5
+```
+
+```bash
+bash ./macos/scripts/refresh-models.sh --verify-model github/claude-opus-5.5
+```
 
 ## Troubleshooting
 
@@ -277,7 +299,15 @@ These commands are read-only and do not access or modify OmniRoute's SQLite data
   server can take up to three minutes to become healthy on a cold start while it warms
   caches and synchronizes metadata.
 - **No Copilot models:** open `http://localhost:20128/dashboard/oauth` and connect GitHub
-  Copilot.
+  Copilot, then re-run setup. In unattended installs, setup prints this URL and
+  exits rather than waiting for keyboard input.
+- **Unsupported Copilot CLI version (HTTP 466):** upgrade OmniRoute, not just Claude
+  Code. Re-run bootstrap with `-OmniRouteVersion <version>` on Windows or
+  `--omniroute-version <version>` on macOS using a current compatible release.
+- **Deprecated or unsupported model:** run the refresh script without the list-only
+  flag, then re-run bootstrap with `-Model github/<id>` or `--model github/<id>`
+  from the live list. A healthy server or a bundled catalog alone does not prove a
+  model can serve requests.
 - **Want direct Anthropic access back:** restore `settings.json.bak` over your
   `settings.json`.
 - **`better-sqlite3` / native module errors:** run `omniroute runtime repair`, or use a

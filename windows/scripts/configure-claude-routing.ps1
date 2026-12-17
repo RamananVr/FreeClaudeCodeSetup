@@ -15,7 +15,7 @@
   OmniRoute server port (default: 20128). Used to build ANTHROPIC_BASE_URL.
 
 .PARAMETER Model
-  Model pinned as ANTHROPIC_MODEL (default: github/claude-opus-4.8).
+  Model pinned as ANTHROPIC_MODEL (default: github/claude-opus-5.5).
 
 .PARAMETER SettingsPath
   Override the target settings.json path (mainly for tests). Defaults to
@@ -34,7 +34,7 @@
 [CmdletBinding()]
 param(
   [int]$Port = 20128,
-  [string]$Model = "github/claude-opus-4.8",
+  [string]$Model = "github/claude-opus-5.5",
   [string]$SettingsPath,
   [string]$ApiKey = $env:OMNIROUTE_API_KEY
 )

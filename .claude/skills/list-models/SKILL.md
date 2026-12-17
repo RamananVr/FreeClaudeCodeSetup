@@ -5,9 +5,10 @@ description: List all GitHub Copilot models currently connected to OmniRoute. Us
 
 # List Available Copilot Models
 
-Prints every GitHub Copilot model currently connected to the local OmniRoute
-server through its authenticated management API. Read-only — it does not change
-routing or seed aliases.
+Prints the last synced GitHub Copilot catalog from the local OmniRoute server
+through its authenticated management API. List-only mode is read-only — it does
+not change routing or aliases. Run the refresh script without the list-only flag
+to fetch current availability from GitHub before listing again.
 
 ## When to use
 
@@ -57,6 +58,7 @@ The command prints one `github/<id>` per line (sorted, de-duplicated).
 
 ## If it returns nothing
 
-The script prints a warning and exits when no `github/*` models are found —
-GitHub Copilot is likely not connected. Point the user to
-`http://localhost:20128/dashboard/oauth` to connect it, then re-run.
+The script reports an error when no active Copilot connection or synced catalog
+is found. Point the user to `http://localhost:20128/dashboard/oauth` to connect it,
+then run the refresh script without the list-only flag. Do not present a bundled
+fallback catalog as verified availability.

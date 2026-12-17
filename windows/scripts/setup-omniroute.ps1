@@ -22,7 +22,7 @@
   The script is idempotent - safe to re-run.
 
 .PARAMETER Model
-  Main model Claude Code should use (default: github/claude-opus-4.8). Pinned as the
+  Main model Claude Code should use (default: github/claude-opus-5.5). Pinned as the
   default; switch to any other connected provider in-session via /model.
 
 .PARAMETER StageDir
@@ -33,7 +33,7 @@
   OmniRoute server port (default: 20128).
 
 .PARAMETER OmniRouteVersion
-  OmniRoute package version to install (default: 3.8.50).
+  OmniRoute package version to install (default: 3.8.55).
 
 .PARAMETER NoLaunch
   Set up everything but do not launch the interactive Claude Code session at the end.
@@ -53,10 +53,10 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$Model = "github/claude-opus-4.8",
+  [string]$Model = "github/claude-opus-5.5",
   [string]$StageDir = (Join-Path $env:USERPROFILE "omniroute-stage"),
   [int]$Port = 20128,
-  [string]$OmniRouteVersion = "3.8.50",
+  [string]$OmniRouteVersion = "3.8.55",
   [string]$X64NodeVersion = "22.22.2",
   [switch]$NoLaunch,
   [switch]$AcceptRoutingChange,
@@ -214,36 +214,11 @@ if (Test-OmniUp) {
   else { Die "OmniRoute server did not become healthy within 180s. Run 'omniroute serve' manually to see errors." }
 }
 
-# --- 6. Ensure GitHub Copilot provider is connected -------------------------
-$sentinel = @{ "Authorization" = "Bearer omniroute-no-auth"; "x-api-key" = "omniroute-no-auth" }
-function Get-CopilotModelCount {
-  try {
-    $raw = (& $omni --quiet --output json --base-url "http://localhost:$Port" api models get-api-models 2>$null | Out-String)
-    $jsonStart = $raw.IndexOf('{')
-    if ($jsonStart -lt 0) { return 0 }
-    $models = ($raw.Substring($jsonStart) | ConvertFrom-Json).models
-    @($models | Where-Object { $_.available -and $_.provider -match '^(gh|github)$' }).Count
-  } catch { 0 }
-}
-$ghCount = Get-CopilotModelCount
-if ($ghCount -gt 0) {
-  Ok "GitHub Copilot connected ($ghCount Copilot models available)"
-} else {
-  Warn "GitHub Copilot is not connected yet - opening the OmniRoute dashboard so you can connect it."
-  Warn "In the dashboard: Providers/OAuth -> GitHub Copilot -> Connect -> authorize the device code."
-  Start-Process "http://localhost:$Port/dashboard/oauth"
-  Read-Host "Press ENTER once GitHub Copilot shows as connected in the dashboard"
-  $ghCount = Get-CopilotModelCount
-  if ($ghCount -gt 0) { Ok "GitHub Copilot connected ($ghCount models)" }
-  else { Warn "Still no Copilot models detected - you can finish connecting later and then run: claude" }
-}
-
-# --- 6.5 Show the model catalog ---------------------------------------------
-# OmniRoute 3.8.50+ manages aliases internally. Keep the helper as a read-only,
-# authenticated catalog view for setup output and the bundled list-models skill.
-Info "Reading the discovered Copilot catalog..."
+# --- 6. Connect Copilot, sync live models, and verify inference -------------
+Info "Syncing the live Copilot catalog and verifying $Model before changing routing..."
 $refresh = Join-Path $PSScriptRoot "refresh-models.ps1"
-& $refresh -Port $Port -StageDir $StageDir
+& $refresh -Port $Port -StageDir $StageDir -Connect -VerifyModel $Model
+if ($LASTEXITCODE -ne 0) { Die "Copilot verification failed. Claude routing was not changed. Resolve the error above, then re-run setup." }
 
 # --- 6.6 Route the DEFAULT `claude` through OmniRoute -----------------------
 # This changes the user's default `claude` command, so show a disclaimer and (when

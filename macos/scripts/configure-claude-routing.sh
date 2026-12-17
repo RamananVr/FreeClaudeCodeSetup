@@ -32,7 +32,7 @@ source "$(dirname "$0")/_common.sh"
 
 # --- Parse flags -----------------------------------------------------------------
 PORT=20128
-MODEL="github/claude-opus-4.8"
+MODEL="github/claude-opus-5.5"
 SETTINGS_PATH=""
 
 while [ $# -gt 0 ]; do

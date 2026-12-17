@@ -16,8 +16,7 @@
 #      and run node/omniroute under `arch -x86_64`.
 #   2. Install: plain `npm install -g omniroute` (no Windows-style staging).
 #   3. Start the OmniRoute server (start-omniroute.sh).
-#   4. Ensure GitHub Copilot is connected (authenticated CLI catalog; open dashboard).
-#   5. Show the discovered model catalog (refresh-models.sh).
+#   4. Connect Copilot, sync live models, and verify inference (refresh-models.sh).
 #   6. Route the default `claude` (configure-claude-routing.sh), with disclaimer.
 #   7. Summary + launch `claude` unless --no-launch.
 #
@@ -35,10 +34,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/_common.sh"
 
 # --- Defaults --------------------------------------------------------------------
-MODEL="github/claude-opus-4.8"
+MODEL="github/claude-opus-5.5"
 STAGE_DIR="$HOME/omniroute-stage"
 PORT=20128
-OMNIROUTE_VERSION="3.8.50"
+OMNIROUTE_VERSION="3.8.55"
 X64_NODE_VERSION="22.22.2"
 NO_LAUNCH=0
 ACCEPT_ROUTING_CHANGE=0
@@ -173,89 +172,11 @@ if ! bash "$START_OMNIROUTE" --port "$PORT"; then
   die "OmniRoute server did not become healthy. Run '$START_OMNIROUTE --port $PORT' manually to see errors."
 fi
 
-# --- 4. Ensure GitHub Copilot is connected ---------------------------------------
-# Legacy unauthenticated probe retained for pre-3.8.50 compatibility.
-legacy_copilot_model_count() {
-  local body
-  body="$(curl -fsS -m 10 \
-    -H "Authorization: Bearer omniroute-no-auth" \
-    -H "x-api-key: omniroute-no-auth" \
-    "http://localhost:$PORT/v1/models" 2>/dev/null || true)"
-  if [ -z "$body" ]; then
-    echo 0
-    return 0
-  fi
-  local count
-  count="$(printf '%s' "$body" | "${NODE_PREFIX[@]+"${NODE_PREFIX[@]}"}" node -e '
-    let raw = "";
-    process.stdin.on("data", d => raw += d);
-    process.stdin.on("end", () => {
-      let n = 0;
-      try {
-        const p = JSON.parse(raw);
-        const data = (p && Array.isArray(p.data)) ? p.data : [];
-        n = data.filter(m => m && typeof m.id === "string" && /^(gh|github)\//.test(m.id)).length;
-      } catch (_) { n = 0; }
-      process.stdout.write(String(n));
-    });
-  ' 2>/dev/null || true)"
-  case "$count" in
-    ''|*[!0-9]*) echo 0 ;;
-    *) echo "$count" ;;
-  esac
-}
-
-# OmniRoute 3.8.50+ protects /v1/models. Override the legacy probe with the
-# authenticated management command, which uses the local CLI machine credential.
-copilot_model_count() {
-  local body
-  body="$(omniroute --quiet --output json --base-url "http://localhost:$PORT" \
-    api models get-api-models 2>/dev/null || true)"
-  body="$(printf '%s\n' "$body" | sed -n '/^{/,$p')"
-  [ -n "$body" ] || { echo 0; return 0; }
-  printf '%s' "$body" | "${NODE_PREFIX[@]+"${NODE_PREFIX[@]}"}" node -e '
-    let raw = "";
-    process.stdin.on("data", chunk => raw += chunk);
-    process.stdin.on("end", () => {
-      try {
-        const body = JSON.parse(raw);
-        const models = Array.isArray(body.models) ? body.models : [];
-        process.stdout.write(String(models.filter(
-          model => model && model.available && /^(gh|github)$/.test(model.provider)
-        ).length));
-      } catch (_) {
-        process.stdout.write("0");
-      }
-    });
-  '
-}
-
-gh_count="$(copilot_model_count)"
-if [ "$gh_count" -gt 0 ]; then
-  ok "GitHub Copilot connected ($gh_count Copilot models available)."
-else
-  warn "GitHub Copilot is not connected yet - opening the OmniRoute dashboard so you can connect it."
-  warn "In the dashboard: Providers/OAuth -> GitHub Copilot -> Connect -> authorize the device code."
-  if command -v open >/dev/null 2>&1; then
-    open "http://localhost:$PORT/dashboard/oauth" || true
-  else
-    warn "Could not auto-open a browser. Visit: http://localhost:$PORT/dashboard/oauth"
-  fi
-  if [ -t 0 ]; then
-    read -r -p "Press ENTER once GitHub Copilot shows as connected in the dashboard..." _ || true
-  fi
-  gh_count="$(copilot_model_count)"
-  if [ "$gh_count" -gt 0 ]; then
-    ok "GitHub Copilot connected ($gh_count Copilot models available)."
-  else
-    warn "Still no Copilot models detected - you can finish connecting later and then run: claude"
-  fi
+# --- 4. Connect Copilot, sync live models, and verify inference ------------------
+info "Syncing the live Copilot catalog and verifying $MODEL before changing routing..."
+if ! bash "$REFRESH_MODELS" --port "$PORT" --stage-dir "$STAGE_DIR" --connect --verify-model "$MODEL"; then
+  die "Copilot verification failed. Claude routing was not changed. Resolve the error above, then re-run setup."
 fi
-
-# --- 5. Show the model catalog ---------------------------------------------------
-# OmniRoute 3.8.50+ manages aliases internally; this helper is now read-only.
-info "Reading the discovered Copilot catalog..."
-bash "$REFRESH_MODELS" --port "$PORT" --stage-dir "$STAGE_DIR" || true
 
 # --- 6. Route the DEFAULT `claude` through OmniRoute -----------------------------
 # This changes the user's default `claude` command, so show a disclaimer and (when

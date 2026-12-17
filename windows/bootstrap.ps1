@@ -10,13 +10,13 @@
   wherever the repo is cloned.
 
 .PARAMETER Model
-  Main model Claude Code should use (default: github/claude-opus-4.8).
+  Main model Claude Code should use (default: github/claude-opus-5.5).
 
 .PARAMETER Port
   OmniRoute server port, applied to both setup and autostart (default: 20128).
 
 .PARAMETER OmniRouteVersion
-  OmniRoute package version to install (default: 3.8.50).
+  OmniRoute package version to install (default: 3.8.55).
 
 .PARAMETER X64NodeVersion
   On ARM64 hosts, the pinned x64 Node version auto-provisioned for OmniRoute
@@ -38,13 +38,13 @@
   pwsh -File .\bootstrap.ps1
 
 .EXAMPLE
-  pwsh -File .\bootstrap.ps1 -Model github/claude-opus-4.8 -NoLaunch
+  pwsh -File .\bootstrap.ps1 -Model github/claude-opus-5.5 -NoLaunch
 #>
 [CmdletBinding()]
 param(
-  [string]$Model = "github/claude-opus-4.8",
+  [string]$Model = "github/claude-opus-5.5",
   [int]$Port = 20128,
-  [string]$OmniRouteVersion = "3.8.50",
+  [string]$OmniRouteVersion = "3.8.55",
   [string]$X64NodeVersion = "22.22.2",
   [switch]$NoAutostart,
   [switch]$NoLaunch,

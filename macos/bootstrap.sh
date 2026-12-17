@@ -13,9 +13,9 @@
 #                [--x64-node-version <str>]
 #                [--no-autostart] [--no-launch] [--accept-routing-change]
 #
-#   --model                 Main model Claude Code should use (default github/claude-opus-4.8).
+#   --model                 Main model Claude Code should use (default github/claude-opus-5.5).
 #   --port                  OmniRoute server port, applied to setup and autostart (default 20128).
-#   --omniroute-version     OmniRoute package version to install (default 3.8.50).
+#   --omniroute-version     OmniRoute package version to install (default 3.8.55).
 #   --x64-node-version      On arm64, the pinned x64 Node auto-provisioned for OmniRoute
 #                           (default 22.22.2). Ignored on x64.
 #   --no-autostart          Run setup only; skip registering the launchd agent.
@@ -28,9 +28,9 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/scripts/_common.sh"
 
 # --- Defaults --------------------------------------------------------------------
-MODEL="github/claude-opus-4.8"
+MODEL="github/claude-opus-5.5"
 PORT=20128
-OMNIROUTE_VERSION="3.8.50"
+OMNIROUTE_VERSION="3.8.55"
 X64_NODE_VERSION="22.22.2"
 NO_AUTOSTART=0
 NO_LAUNCH=0
