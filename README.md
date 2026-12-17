@@ -79,6 +79,7 @@ Encodes several hard-won Windows workarounds:
 | `windows\scripts\install-autostart.ps1`      | Register/remove a per-user logon task that keeps the server running. |
 | `windows\scripts\setup-claude-desktop.ps1`   | Verify OmniRoute, install Desktop if needed, and prepare an importable gateway profile. |
 | `windows\scripts\install-claude-desktop.ps1` | Install the signature-verified official MSIX, requesting Windows elevation when needed. |
+| `windows\scripts\desktop-search-mcp.mjs`     | Dependency-free local MCP connector for Desktop web search through OmniRoute. |
 | `windows\scripts\claude-mcp-shim.cmd`        | (Agency users) Stand-in `claude` binary that repairs Agency's MCP config. |
 | `windows\scripts\fix-mcp-config.ps1`         | Helper for the shim: strips the invalid string `tools` field Agency adds to http MCP servers. |
 
@@ -145,6 +146,8 @@ pwsh -File .\windows\scripts\setup-claude-desktop.ps1
 
 # Prepare without opening the app, or use another model/port/export location.
 pwsh -File .\windows\scripts\setup-claude-desktop.ps1 -NoLaunch
+# Omit the web-search workaround and prepare an inference-only profile.
+pwsh -File .\windows\scripts\setup-claude-desktop.ps1 -NoWebSearch
 pwsh -File .\windows\scripts\setup-claude-desktop.ps1 `
   -Model github/claude-opus-5.5 -Port 20200 `
   -ConfigPath "$HOME\.omniroute\desktop-gateway.json"
@@ -177,6 +180,38 @@ does not apply it):
    generated JSON. The app handles its own per-user credential storage.
 4. Click **Test connection**, then **Apply Changes > Relaunch now**.
 5. Confirm the selected model and send `Reply with exactly OMNIROUTE_DESKTOP_OK.`
+6. Under **Connectors**, confirm **OmniRouteWebSearch** uses **Local command (stdio)**.
+   Ask for current news with source links; enable the connector in the **+** menu
+   if it is turned off.
+
+#### Desktop web search
+
+Copilot inference rejects Anthropic's native server-side web-search tool with
+`The use of the web search tool is not supported.` Desktop setup therefore
+verifies OmniRoute's keyless **Keenable** search backend, copies
+`desktop-search-mcp.mjs` beside the exported JSON, and adds the
+**OmniRouteWebSearch** local MCP connector to the profile. It disables only the
+unsupported native `WebSearch` tool; use the connector for searches instead.
+
+Desktop launches the connector on demand using the resolved Node executable.
+No npm dependencies, additional listening port, scheduled task, or local TLS
+certificate is needed. The connector reads the gateway URL and credential from
+the exported JSON, including a custom port or `OMNIROUTE_API_KEY`. Keep both
+files in place after import. Search queries go through OmniRoute to Keenable's
+public search endpoint, which currently accepts requests without a separate
+API key. Search backend errors are surfaced rather than returned as empty
+successful results.
+
+Existing installations can get the fix by re-running
+`setup-claude-desktop.ps1`, importing the newly generated JSON, and applying it
+with a relaunch. Check that the connector survived import before testing.
+Desktop's built-in **Web search > Custom URL** requires HTTPS, so do not point
+it at a plain-HTTP localhost adapter.
+
+Use `-NoWebSearch` on Desktop setup, or `-Desktop -NoWebSearch` on bootstrap, to
+omit the workaround and backend check. Web Fetch is separate: this fix does not
+change its existing egress allowlist. See the
+[official web-tools guide](https://claude.com/docs/third-party/claude-desktop/web-tools).
 
 Existing saved Desktop configurations and managed policies are not overwritten.
 If an organization already manages Desktop, use its administrator-approved

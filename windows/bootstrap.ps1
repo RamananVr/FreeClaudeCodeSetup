@@ -33,6 +33,9 @@
   Also install Claude Desktop and prepare an importable gateway profile.
   Opens Desktop instead of an interactive CLI session unless -NoLaunch is set.
 
+.PARAMETER NoWebSearch
+  With -Desktop, omit the local MCP web-search connector and backend check.
+
 .PARAMETER AcceptRoutingChange
   Skip the interactive confirmation pause before routing the default `claude`.
 
@@ -54,6 +57,7 @@ param(
   [switch]$NoAutostart,
   [switch]$NoLaunch,
   [switch]$Desktop,
+  [switch]$NoWebSearch,
   [switch]$AcceptRoutingChange,
   [switch]$RefreshFeedAuth
 )
@@ -100,7 +104,7 @@ if ($NoAutostart) {
 
 if ($Desktop) {
   Write-Host "[3/3] Installing Claude Desktop and preparing its gateway profile..." -ForegroundColor Cyan
-  & $desktopSetup -Port $Port -Model $Model -NoLaunch:$NoLaunch
+  & $desktopSetup -Port $Port -Model $Model -NoLaunch:$NoLaunch -NoWebSearch:$NoWebSearch
 }
 
 Write-Host "`n=== Bootstrap complete ===" -ForegroundColor Green
