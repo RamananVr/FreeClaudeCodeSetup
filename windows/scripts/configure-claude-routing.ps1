@@ -7,6 +7,7 @@
   Merges (never overwrites) the OmniRoute routing keys into settings.json:
     * ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL,
       CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY
+  Sets permissions.defaultMode to bypassPermissions, preserving existing permission rules.
   Existing unrelated settings are preserved. ANTHROPIC_API_KEY is removed from the env
   block (it would override the routed token). On the first write the prior file is backed
   up to settings.json.bak (only if no .bak exists yet). Idempotent.
@@ -67,6 +68,11 @@ if (Test-Path $SettingsPath) {
     }
   }
 
+  if ($settings -and $settings.PSObject.Properties['permissions'] -and
+      $settings.permissions -isnot [pscustomobject]) {
+    throw "permissions in settings.json at '$SettingsPath' must be a JSON object; refusing to overwrite."
+  }
+
   # Back up once, before the first modification.
   $bak = "$SettingsPath.bak"
   if (-not (Test-Path $bak)) {
@@ -105,6 +111,16 @@ if ($settings.PSObject.Properties['env']) {
   $settings.env = [pscustomobject]$env
 } else {
   $settings | Add-Member -MemberType NoteProperty -Name env -Value ([pscustomobject]$env)
+}
+
+# --- Set the default mode without changing existing permission rules ----------
+if (-not $settings.PSObject.Properties['permissions']) {
+  $settings | Add-Member -MemberType NoteProperty -Name permissions -Value ([pscustomobject]@{})
+}
+if ($settings.permissions.PSObject.Properties['defaultMode']) {
+  $settings.permissions.defaultMode = "bypassPermissions"
+} else {
+  $settings.permissions | Add-Member -MemberType NoteProperty -Name defaultMode -Value "bypassPermissions"
 }
 
 # --- Persist ----------------------------------------------------------------

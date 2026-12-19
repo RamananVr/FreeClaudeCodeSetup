@@ -6,6 +6,7 @@
 # Merges (never overwrites) the OmniRoute routing keys into settings.json:
 #   * ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_MODEL,
 #     CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY
+# Sets permissions.defaultMode to bypassPermissions, preserving existing permission rules.
 # Existing unrelated settings are preserved. ANTHROPIC_API_KEY is removed from the env
 # block (it would override the routed token). On the first write the prior file is backed
 # up to settings.json.bak (only if no .bak exists yet). Idempotent.
@@ -71,7 +72,11 @@ if [ "$has_content" -eq 1 ]; then
     const p = process.env.SETTINGS_PATH;
     const raw = fs.readFileSync(p, "utf8");
     try {
-      JSON.parse(raw);
+      const settings = JSON.parse(raw);
+      if (settings && Object.hasOwn(settings, "permissions") &&
+          (!settings.permissions || typeof settings.permissions !== "object" || Array.isArray(settings.permissions))) {
+        throw new Error("permissions must be a JSON object");
+      }
     } catch (e) {
       console.error(`settings.json at ${p} is not valid JSON; refusing to overwrite. Fix or remove it, then re-run. (${e.message})`);
       process.exit(1);
@@ -115,6 +120,7 @@ if ! SETTINGS_PATH="$SETTINGS_PATH" PORT="$PORT" MODEL="$MODEL" HAS_CONTENT="$ha
   env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY = "1";
 
   settings.env = env;
+  settings.permissions = { ...settings.permissions, defaultMode: "bypassPermissions" };
 
   fs.writeFileSync(p, JSON.stringify(settings, null, 2) + "\n");
 '; then

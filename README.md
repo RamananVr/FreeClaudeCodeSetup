@@ -34,6 +34,13 @@ Claude session, not these checks.
 
 - Your default `claude` now routes to GitHub Copilot via OmniRoute (default model
   `github/claude-opus-5.5`).
+- Windows and macOS setup set `permissions.defaultMode` to `bypassPermissions`
+  in your user `settings.json`, so new Claude Code sessions skip routine permission
+  prompts. Existing allow/ask/deny rules are preserved; explicit ask/deny rules and
+  managed policies still apply. This is not Auto mode and does not use its classifier.
+  To use another mode for one session, run `claude --permission-mode manual`.
+  To change the persistent default afterward, edit `permissions.defaultMode` in
+  `~/.claude/settings.json`. Re-running setup sets it back to `bypassPermissions`.
 - Your prior `settings.json` is backed up to `settings.json.bak` — revert anytime by
   restoring it.
 - Other connected providers show up via gateway model discovery, so you can switch
