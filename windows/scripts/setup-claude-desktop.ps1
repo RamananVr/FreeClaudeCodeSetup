@@ -23,6 +23,11 @@
 .PARAMETER NoWebSearch
   Omit the local MCP search connector and its live backend check.
 
+.PARAMETER AdditionalConfigPath
+  Optional JSON object containing managedMcpServers and/or coworkEgressAllowedHosts.
+  Merges connectors by name and replaces the egress allowlist when supplied.
+  Existing export settings and unrelated connectors are preserved.
+
 .EXAMPLE
   pwsh -File .\setup-claude-desktop.ps1
 #>
@@ -33,6 +38,7 @@ param(
   [ValidateRange(1, 65535)]
   [int]$Port = 20128,
   [string]$ConfigPath = (Join-Path $HOME ".omniroute\claude-desktop-gateway.json"),
+  [string]$AdditionalConfigPath,
   [switch]$NoLaunch,
   [switch]$NoWebSearch
 )
@@ -40,6 +46,56 @@ param(
 $ErrorActionPreference = "Stop"
 $Model = $Model -replace '^gh/', 'github/'
 $ConfigPath = [IO.Path]::GetFullPath($ConfigPath)
+
+function Read-ProfileObject([string]$Path) {
+  try { $value = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable }
+  catch { throw "Invalid JSON in '$Path'; configuration was not changed." }
+  if ($value -isnot [System.Collections.IDictionary]) { throw "Expected a JSON object in '$Path'." }
+  return $value
+}
+
+function Test-ExtraSettings($Value) {
+  if ($Value.Contains('managedMcpServers')) {
+    if ($Value.managedMcpServers -isnot [array]) { throw "managedMcpServers must be an array." }
+    $names = @{}
+    foreach ($server in $Value.managedMcpServers) {
+      if ($server -isnot [System.Collections.IDictionary] -or
+          $server.name -isnot [string] -or [string]::IsNullOrWhiteSpace($server.name) -or
+          $server.transport -notin @('stdio', 'http', 'sse')) {
+        throw "Each managed MCP server must have a name and a supported transport."
+      }
+      if ($names.ContainsKey($server.name)) { throw "Duplicate managed MCP server: $($server.name)" }
+      $names[$server.name] = $true
+      if ($server.transport -eq 'stdio') {
+        if ($server.command -isnot [string] -or [string]::IsNullOrWhiteSpace($server.command)) {
+          throw "A stdio MCP server requires a command."
+        }
+      } else {
+        $uri = $null
+        if (-not [Uri]::TryCreate($server.url, [UriKind]::Absolute, [ref]$uri) -or
+            $uri.Scheme -notin @('http', 'https')) { throw "A remote MCP server requires an HTTP(S) URL." }
+      }
+    }
+  }
+  if ($Value.Contains('coworkEgressAllowedHosts') -and
+      ($Value.coworkEgressAllowedHosts -isnot [array] -or
+       @($Value.coworkEgressAllowedHosts | Where-Object { $_ -isnot [string] -or [string]::IsNullOrWhiteSpace($_) }).Count)) {
+    throw "coworkEgressAllowedHosts must be an array of nonempty host strings."
+  }
+}
+
+$existing = if (Test-Path -LiteralPath $ConfigPath) { Read-ProfileObject $ConfigPath } else { @{} }
+Test-ExtraSettings $existing
+$additional = @{}
+if ($AdditionalConfigPath) {
+  $additional = Read-ProfileObject $AdditionalConfigPath
+  foreach ($field in $additional.Keys) {
+    if ($field -notin @('managedMcpServers', 'coworkEgressAllowedHosts')) {
+      throw "Unsupported additional configuration field: $field"
+    }
+  }
+  Test-ExtraSettings $additional
+}
 
 Write-Host "`n=== Claude Desktop + OmniRoute setup ===`n" -ForegroundColor White
 & (Join-Path $PSScriptRoot "start-omniroute.ps1") -Port $Port
@@ -51,7 +107,7 @@ if ($LASTEXITCODE -ne 0) { throw "Copilot verification failed. Desktop configura
 $parent = Split-Path -Parent $ConfigPath
 $key = if ($env:OMNIROUTE_API_KEY) { $env:OMNIROUTE_API_KEY } else { "omniroute-no-auth" }
 if (-not $NoWebSearch) {
-  $node = (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source
+  $node = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
   $searchSource = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\..\shared\omniroute-search-mcp.mjs"))
   $searchScript = Join-Path $parent "desktop-search-mcp.mjs"
   if (-not (Test-Path -LiteralPath $searchSource)) { throw "Search connector not found: $searchSource" }
@@ -80,31 +136,42 @@ foreach ($id in @($Model, "github/claude-sonnet-5.5", "github/claude-haiku-5.5")
   $models += [ordered]@{ name = $id; anthropicFamilyTier = $tier; isFamilyDefault = $true }
 }
 
-$profile = [ordered]@{
-  inferenceProvider = "gateway"
-  inferenceCredentialKind = "static"
-  inferenceGatewayBaseUrl = "http://localhost:$Port"
-  inferenceGatewayAuthScheme = "bearer"
-  inferenceGatewayApiKey = $key
-  inferenceModels = @($models)
+$profile = [ordered]@{}
+foreach ($field in $existing.Keys) { $profile[$field] = $existing[$field] }
+$profile.inferenceProvider = "gateway"
+$profile.inferenceCredentialKind = "static"
+$profile.inferenceGatewayBaseUrl = "http://localhost:$Port"
+$profile.inferenceGatewayAuthScheme = "bearer"
+$profile.inferenceGatewayApiKey = $key
+$profile.inferenceModels = @($models)
+$servers = [ordered]@{}
+foreach ($server in @($existing.managedMcpServers) + @($additional.managedMcpServers)) {
+  if ($null -ne $server -and $server.name -ne 'OmniRouteWebSearch') { $servers[$server.name] = $server }
+}
+if ($additional.Contains('coworkEgressAllowedHosts')) {
+  $profile.coworkEgressAllowedHosts = $additional.coworkEgressAllowedHosts
 }
 New-Item -ItemType Directory -Path $parent -Force | Out-Null
 if (-not $NoWebSearch) {
   if ($searchSource -ne $searchScript) { Copy-Item -LiteralPath $searchSource -Destination $searchScript -Force }
-  $profile.managedMcpServers = @([ordered]@{
+  $servers['OmniRouteWebSearch'] = [ordered]@{
     name = "OmniRouteWebSearch"
     transport = "stdio"
     command = $node
     args = @($searchScript, $ConfigPath)
     toolPolicy = @{ web_search = "allow" }
-  })
+  }
   # Copilot rejects Anthropic's server-side search tool; use the local MCP tool instead.
-  $profile.disabledBuiltinTools = @("WebSearch")
+  $profile.disabledBuiltinTools = @(@($existing.disabledBuiltinTools) + @("WebSearch") |
+    Where-Object { $null -ne $_ } | Select-Object -Unique)
+} else {
+  $profile.disabledBuiltinTools = @($existing.disabledBuiltinTools | Where-Object { $null -ne $_ -and $_ -ne 'WebSearch' })
 }
+$profile.managedMcpServers = @($servers.Values)
 if ((Test-Path -LiteralPath $ConfigPath) -and -not (Test-Path -LiteralPath "$ConfigPath.bak")) {
   Copy-Item -LiteralPath $ConfigPath -Destination "$ConfigPath.bak"
 }
-[IO.File]::WriteAllText($ConfigPath, ($profile | ConvertTo-Json -Depth 6) + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText($ConfigPath, ($profile | ConvertTo-Json -Depth 30) + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
 
 Write-Host "`n  [+] Gateway verified; Desktop profile prepared (not applied):" -ForegroundColor Green
 Write-Host "      $ConfigPath"

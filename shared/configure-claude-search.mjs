@@ -37,12 +37,10 @@ async function backupOnce(path) {
 }
 
 function register(action, config) {
-  // Only fixed commands enter the shell; paths and server options travel as stdin JSON.
-  const command = action === "add"
-    ? "claude mcp add-json --scope user OmniRouteWebSearch -"
-    : "claude mcp remove --scope user OmniRouteWebSearch";
-  const result = spawnSync(command, {
-    shell: true, input: config ? JSON.stringify(config) : undefined,
+  const args = action === "add"
+    ? ["mcp", "add-json", "--scope", "user", name, JSON.stringify(config)]
+    : ["mcp", "remove", "--scope", "user", name];
+  const result = spawnSync("claude", args, {
     encoding: "utf8", windowsHide: true, timeout: 30000,
   });
   if (result.error || result.status !== 0) {
@@ -59,7 +57,7 @@ function searchPermissions(value) {
   }
   return {
     ...permissions,
-    allow: [...new Set([...(permissions.allow || []), "mcp__OmniRouteWebSearch__web_search"])],
+    allow: [...new Set([...(permissions.allow || []).filter((rule) => rule !== "WebSearch"), "mcp__OmniRouteWebSearch__web_search"])],
     deny: [...new Set([...(permissions.deny || []), "WebSearch"])],
   };
 }

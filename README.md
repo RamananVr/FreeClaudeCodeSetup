@@ -88,6 +88,8 @@ Encodes several hard-won Windows workarounds:
 | `windows\scripts\setup-claude-desktop.ps1`   | Verify OmniRoute, install Desktop if needed, and prepare an importable gateway profile. |
 | `windows\scripts\install-claude-desktop.ps1` | Install the signature-verified official MSIX, requesting Windows elevation when needed. |
 | `windows\scripts\configure-claude-search.ps1` | Verify and configure user-scoped MCP web search for Claude Code. |
+| `windows\scripts\configure-claude-connectors.ps1` | Opt-in GitHub and Work IQ MCP setup for Claude Code; preserves existing entries. |
+| `windows\scripts\github-mcp-headers.ps1`      | Supply GitHub MCP authentication from GitHub CLI's credential store. |
 | `shared\omniroute-search-mcp.mjs`            | Dependency-free search connector shared by Claude Code and Desktop. |
 | `windows\scripts\claude-mcp-shim.cmd`        | (Agency users) Stand-in `claude` binary that repairs Agency's MCP config. |
 | `windows\scripts\fix-mcp-config.ps1`         | Helper for the shim: strips the invalid string `tools` field Agency adds to http MCP servers. |
@@ -176,6 +178,27 @@ a broken connector. Use `-NoWebSearch` on Windows bootstrap/setup or
 `--no-web-search` on macOS bootstrap/setup to omit the workaround. That flag
 does not remove an already configured connector.
 
+#### Optional GitHub and Work IQ connectors (Windows)
+
+These are separate from inference routing and are not enabled by bootstrap.
+With PowerShell 7, add either or both:
+
+```powershell
+gh auth login
+pwsh -File .\windows\scripts\configure-claude-connectors.ps1 -GitHub
+pwsh -File .\windows\scripts\configure-claude-connectors.ps1 `
+  -WorkIq -WorkIqClientId "<approved OAuth application client ID>"
+```
+
+GitHub uses the official remote MCP endpoint and a `headersHelper` installed in
+`~/.omniroute`; tokens are obtained from `gh` at connection time, not embedded
+in configuration. Work IQ uses its remote endpoint and your approved OAuth
+client ID, with callback port 12798 by default (`-WorkIqCallbackPort` overrides
+it). Start a new Claude session and complete OAuth through `/mcp`.
+Existing named connectors are skipped, and unrelated servers are preserved.
+Neither script copies Agency hooks, plugin marketplaces, personal model
+preferences, or permission-bypass settings.
+
 ### Claude Desktop (Windows)
 
 Claude Desktop can route both its Claude and Code tabs through OmniRoute using
@@ -212,6 +235,27 @@ present in the live catalog. Set `OMNIROUTE_API_KEY` before running if your
 gateway requires a real key. The exported JSON contains that key in plaintext:
 keep it outside the repository and private. An existing export is backed up
 once to `.bak`.
+
+Re-running setup preserves unrelated fields and MCP connectors in the existing
+**export**, including `coworkEgressAllowedHosts` and Work IQ OAuth configuration.
+It does not read or modify Desktop's encrypted saved-profile library. To bring
+settings from a separately exported profile, create a private JSON file containing
+only `managedMcpServers` and/or `coworkEgressAllowedHosts`, then run:
+
+```powershell
+pwsh -File .\windows\scripts\setup-claude-desktop.ps1 `
+  -AdditionalConfigPath "$HOME\.omniroute\desktop-additional.json"
+```
+
+Connectors merge by name (additional entries replace matching export entries);
+an explicitly supplied egress list replaces the export's list, including an empty
+list. Supply only the hosts your tools need. Work IQ's Desktop connector may need
+deployment-specific OAuth fields such as `mode`, `clientId`, `authorizationServer`,
+`scope`, `omitResource`, `callbackHost`, and `callbackPort`; preserve these from
+your approved export rather than copying another user's credentials.
+OmniRouteWebSearch is managed by setup, while other disabled built-in tools are
+preserved. `-NoWebSearch` removes only the generated search connector and its
+`WebSearch` disable entry from the new export.
 
 **Complete the local import in Desktop** (the script prepares the profile; it
 does not apply it):
@@ -270,6 +314,13 @@ through OmniRoute. Workspace/VM features have additional
 this script does not enable Windows virtualization features.
 See the [official gateway guide](https://claude.com/docs/third-party/claude-desktop/gateway)
 and [local configuration/import guide](https://claude.com/docs/third-party/claude-desktop/in-app-configuration).
+
+Configuration regression checks (no live inference, installation, or sign-in):
+
+```powershell
+node --test .\shared\tests\configure-claude-search.test.mjs
+pwsh -NoProfile -File .\windows\tests\configuration.tests.ps1
+```
 
 ### Autostart management
 
