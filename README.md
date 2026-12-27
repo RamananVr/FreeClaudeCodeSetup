@@ -86,6 +86,7 @@ Encodes several hard-won Windows workarounds:
 | `windows\scripts\start-omniroute.ps1`        | Idempotently start the server if it is not already up. |
 | `windows\scripts\install-autostart.ps1`      | Register/remove a per-user logon task that keeps the server running. |
 | `windows\scripts\setup-claude-desktop.ps1`   | Verify OmniRoute, install Desktop if needed, and prepare an importable gateway profile. |
+| `windows\scripts\export-claude-desktop-preferences.ps1` | Export reusable Work IQ connector preferences using your approved OAuth settings. |
 | `windows\scripts\install-claude-desktop.ps1` | Install the signature-verified official MSIX, requesting Windows elevation when needed. |
 | `windows\scripts\configure-claude-search.ps1` | Verify and configure user-scoped MCP web search for Claude Code. |
 | `windows\scripts\configure-claude-connectors.ps1` | Opt-in GitHub and Work IQ MCP setup for Claude Code; preserves existing entries. |
@@ -246,6 +247,41 @@ only `managedMcpServers` and/or `coworkEgressAllowedHosts`, then run:
 pwsh -File .\windows\scripts\setup-claude-desktop.ps1 `
   -AdditionalConfigPath "$HOME\.omniroute\desktop-additional.json"
 ```
+
+To reproduce the configured **Work IQ + OmniRouteWebSearch** connector selection
+without copying Desktop's credential storage, generate the additional preferences
+using your deployment's approved OAuth client ID and scope:
+
+```powershell
+pwsh -File .\windows\scripts\export-claude-desktop-preferences.ps1 `
+  -WorkIqClientId "<approved OAuth application client ID>" `
+  -WorkIqScope "<approved Work IQ OAuth scope>"
+pwsh -File .\windows\scripts\setup-claude-desktop.ps1 `
+  -AdditionalConfigPath "$HOME\.omniroute\desktop-additional.json"
+```
+
+The exporter preserves other connectors and replaces Work IQ by name. It backs
+up existing preferences once to `.bak` and rejects full gateway profiles.
+It does not import OAuth tokens or set an egress wildcard. To explicitly supply
+an approved egress allowlist, use `-CoworkEgressAllowedHosts`; otherwise the
+existing list is preserved. Desktop setup generates OmniRouteWebSearch with
+local paths. Complete the Desktop import below and authenticate Work IQ in
+Desktop; exporting preferences does not sign in or apply configuration.
+
+#### Skill and plugin preference inventory
+
+[`shared/claude-preferences.json`](shared/claude-preferences.json) records the
+configured connector selection, 21 installed Desktop skill names, 10 enabled
+Claude Code plugin names, their installed skill names, and the repo-owned
+`list-models` skill. It is a reference inventory, **not an importable Desktop
+profile or an automatic plugin installer**.
+
+Third-party skill code, private marketplace details, credentials, account IDs,
+and machine-specific paths are not included. Desktop's bundled skills remain
+app-managed. Custom skills and Claude Code plugins must be installed separately
+from their authorized sources; the inventory alone does not enable them.
+The repo-owned `list-models` skill is already available to Claude Code when
+working in this repository.
 
 Connectors merge by name (additional entries replace matching export entries);
 an explicitly supplied egress list replaces the export's list, including an empty

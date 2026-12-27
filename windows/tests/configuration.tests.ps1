@@ -56,6 +56,44 @@ try {
   Assert ((Get-Content -LiteralPath $profilePath -Raw) -eq $before) 'Invalid input changed the export.'
   Assert ((Get-Content -LiteralPath "$profilePath.bak" -Raw | ConvertFrom-Json -AsHashtable).unrelated.nested.retained) 'Original export backup was lost.'
 
+  $exporter = Join-Path $repo 'windows\scripts\export-claude-desktop-preferences.ps1'
+  $preferencesPath = Join-Path $root 'preferences.json'
+  & $exporter -WorkIqClientId 'test-client' -WorkIqScope 'test-scope' -ConfigPath $preferencesPath
+  $preferences = Get-Content -LiteralPath $preferencesPath -Raw | ConvertFrom-Json -AsHashtable
+  Assert ($preferences.managedMcpServers.Count -eq 1 -and
+    $preferences.managedMcpServers[0].oauth.clientId -eq 'test-client' -and
+    $preferences.managedMcpServers[0].oauth.scope -eq 'test-scope') 'Work IQ preference export failed.'
+  Assert (-not $preferences.Contains('coworkEgressAllowedHosts') -and
+    -not $preferences.Contains('inferenceGatewayApiKey')) 'Preference export introduced gateway credentials or an egress default.'
+  $preferences.managedMcpServers += @{ name = 'Other'; transport = 'stdio'; command = 'other.exe' }
+  $preferences.coworkEgressAllowedHosts = @('example.com')
+  Write-Json $preferencesPath $preferences
+  & $exporter -WorkIqClientId 'updated-client' -WorkIqScope 'updated-scope' -ConfigPath $preferencesPath
+  $updated = Get-Content -LiteralPath $preferencesPath -Raw | ConvertFrom-Json -AsHashtable
+  Assert ($updated.managedMcpServers.Count -eq 2 -and
+    ($updated.managedMcpServers | Where-Object name -eq 'Work IQ').oauth.clientId -eq 'updated-client' -and
+    $updated.coworkEgressAllowedHosts[0] -eq 'example.com') 'Preference regeneration lost existing settings.'
+  & $exporter -WorkIqClientId 'updated-client' -WorkIqScope 'updated-scope' -ConfigPath $preferencesPath -CoworkEgressAllowedHosts @()
+  Assert ((Get-Content $preferencesPath -Raw | ConvertFrom-Json -AsHashtable).coworkEgressAllowedHosts.Count -eq 0) 'Explicit empty preference egress list was ignored.'
+  & (Join-Path $scripts 'setup-claude-desktop.ps1') -ConfigPath $profilePath -AdditionalConfigPath $preferencesPath -NoLaunch
+  $imported = Get-Content $profilePath -Raw | ConvertFrom-Json -AsHashtable
+  Assert (($imported.managedMcpServers | Where-Object name -eq 'Work IQ').oauth.scope -eq 'updated-scope' -and
+    @($imported.managedMcpServers | Where-Object name -eq 'OmniRouteWebSearch').Count -eq 1) 'Exported preferences did not integrate with Desktop setup.'
+  foreach ($bad in @(@{ inferenceGatewayApiKey = 'fixture-key' }, @{ managedMcpServers = @($null) })) {
+    Write-Json $preferencesPath $bad
+    $before = Get-Content $preferencesPath -Raw
+    $failed = $false
+    try { & $exporter -WorkIqClientId 'test-client' -WorkIqScope 'test-scope' -ConfigPath $preferencesPath }
+    catch { $failed = $true }
+    Assert $failed 'Invalid preference export input was accepted.'
+    Assert ((Get-Content $preferencesPath -Raw) -eq $before) 'Invalid preference input was changed.'
+  }
+  Remove-Item -LiteralPath $preferencesPath
+  $failed = $false
+  try { & $exporter -WorkIqClientId '<placeholder>' -WorkIqScope 'test-scope' -ConfigPath $preferencesPath }
+  catch { $failed = $true }
+  Assert ($failed -and -not (Test-Path $preferencesPath)) 'Placeholder OAuth settings created preferences.'
+
   $env:CLAUDE_CONFIG_DIR = $root
   $userPath = Join-Path $root '.claude.json'
   function claude {
